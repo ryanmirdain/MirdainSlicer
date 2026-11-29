@@ -12861,6 +12861,13 @@ CLIActionsConfigDef::CLIActionsConfigDef()
     def->tooltip = L("This outputs the model\u2019s information.");
     def->set_default_value(new ConfigOptionBool(false));
 
+    def = this->add("export_options", coBool);
+    def->label = L("Export options (JSON to stdout)");
+    def->tooltip = L("Print every print, filament and printer option as JSON to stdout, then exit: its type, "
+                     "whether it holds a list, the values an enum accepts and numeric limits. Lets external "
+                     "tools validate settings before they are loaded.");
+    def->set_default_value(new ConfigOptionBool(false));
+
     def = this->add("inspect_mesh", coBool);
     def->label = L("Inspect mesh (JSON to stdout)");
     def->tooltip = L("Print a JSON summary of each loaded object to stdout, then exit: its bounding boxes and the "

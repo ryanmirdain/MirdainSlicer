@@ -68,6 +68,8 @@
 #include <cstdio>
 #include <string>
 #include <cstring>
+#include <cfloat>
+#include <ostream>
 #include <iostream>
 #include <math.h>
 #include <csignal>
@@ -517,6 +519,57 @@ static void cli_record_warning(sliced_info_t &sliced_info, const std::string &cl
 {
     details["class"] = cls;
     sliced_info.warnings.push_back(std::move(details));
+}
+
+// Prints the print, filament and printer option definitions as JSON for --export-options, so tools
+// that run this binary can validate settings without parsing its source. "values" lists the keys an
+// enum accepts when loading, which can include legacy keys the GUI no longer offers;
+// "legacy_values" lists other spellings the loader translates into one of them.
+static void export_options_json(std::ostream &out)
+{
+    static const std::map<int, std::string> type_names = {
+        {coFloat, "float"}, {coInt, "int"}, {coString, "string"}, {coPercent, "percent"},
+        {coFloatOrPercent, "float_or_percent"}, {coPoint, "point"}, {coPoint3, "point3"},
+        {coBool, "bool"}, {coEnum, "enum"}, {coPointsGroups & ~coVectorType, "points_groups"},
+        {coIntsGroups & ~coVectorType, "ints_groups"}};
+    // Legacy spellings the loader translates before parsing an enum (such as "1" for an option
+    // that used to be a bool). handle_legacy is code, so probe it with likely inputs.
+    std::set<std::string> candidates = {"0", "1", "true", "false"};
+    for (const auto &[key, def] : print_config_def.options)
+        if (def.enum_keys_map != nullptr)
+            for (const auto &entry : *def.enum_keys_map)
+                candidates.insert(entry.first);
+    nlohmann::json options = nlohmann::json::object();
+    for (const auto &[key, def] : print_config_def.options) {
+        const auto name = type_names.find(int(def.type) & ~int(coVectorType));
+        if (name == type_names.end())
+            continue;
+        nlohmann::json option = {{"type", name->second}, {"vector", !def.is_scalar()}, {"nullable", def.nullable}};
+        if (def.enum_keys_map != nullptr) {
+            nlohmann::json values = nlohmann::json::array();
+            for (const auto &entry : *def.enum_keys_map)
+                values.push_back(entry.first);
+            option["values"] = std::move(values);
+            nlohmann::json legacy = nlohmann::json::array();
+            for (const std::string &candidate : candidates) {
+                t_config_option_key legacy_key = key;
+                std::string         value      = candidate;
+                PrintConfigDef::handle_legacy(legacy_key, value);
+                if (legacy_key == key && value != candidate && def.enum_keys_map->count(value))
+                    legacy.push_back(candidate);
+            }
+            if (!legacy.empty())
+                option["legacy_values"] = std::move(legacy);
+        }
+        if (def.min > -FLT_MAX)
+            option["min"] = def.min;
+        if (def.max < FLT_MAX)
+            option["max"] = def.max;
+        if (!def.aliases.empty())
+            option["aliases"] = def.aliases;
+        options[key] = std::move(option);
+    }
+    out << nlohmann::json{{"version", SoftFever_VERSION}, {"options", std::move(options)}}.dump() << std::endl;
 }
 
 // Reports each config value that could not be parsed and was replaced.
@@ -1334,6 +1387,15 @@ int CLI::run(int argc, char **argv)
         return CLI_INVALID_PARAMS;
     }
     BOOST_LOG_TRIVIAL(info) << "finished setup params, argc="<< argc << std::endl;
+    if (std::find(m_actions.begin(), m_actions.end(), "export_options") != m_actions.end()) {
+        if (m_actions.size() != 1 || !m_input_files.empty()) {
+            boost::nowide::cerr << "--export-options cannot be combined with other actions or input files" << std::endl;
+            return CLI_INVALID_PARAMS;
+        }
+        export_options_json(boost::nowide::cout);
+        boost::nowide::cout.flush();
+        return CLI_SUCCESS;
+    }
     std::string temp_path = per_user_temp_dir(wxFileName::GetTempDir().utf8_str().data(), per_user_temp_id());
     // Some consumers write into the temp root directly, so create it up front.
     try {
