@@ -525,6 +525,8 @@ static void cli_record_warning(sliced_info_t &sliced_info, const std::string &cl
 // that run this binary can validate settings without parsing its source. "values" lists the keys an
 // enum accepts when loading, which can include legacy keys the GUI no longer offers;
 // "legacy_values" lists other spellings the loader translates into one of them.
+// label, category, tooltip, units, value_labels, default (serialized) and mode describe the option
+// as the GUI presents it.
 static void export_options_json(std::ostream &out)
 {
     static const std::map<int, std::string> type_names = {
@@ -567,6 +569,23 @@ static void export_options_json(std::ostream &out)
             option["max"] = def.max;
         if (!def.aliases.empty())
             option["aliases"] = def.aliases;
+        // What the GUI shows for the option, so tools can find a setting by what it does.
+        static const std::map<ConfigOptionMode, std::string> mode_names = {
+            {comSimple, "simple"}, {comAdvanced, "advanced"}, {comExpert, "expert"}, {comDevelop, "develop"}};
+        for (const auto &[field, text] : {std::pair{"label", def.label}, std::pair{"category", def.category},
+                                          std::pair{"tooltip", def.tooltip}, std::pair{"units", def.sidetext}})
+            if (!text.empty())
+                option[field] = text;
+        if (def.enum_keys_map != nullptr && def.enum_labels.size() == def.enum_values.size() && !def.enum_labels.empty()) {
+            nlohmann::json labels = nlohmann::json::object();
+            for (size_t i = 0; i < def.enum_values.size(); ++i)
+                labels[def.enum_values[i]] = def.enum_labels[i];
+            option["value_labels"] = std::move(labels);
+        }
+        if (def.default_value)
+            option["default"] = def.default_value->serialize();
+        if (const auto mode = mode_names.find(def.mode); mode != mode_names.end())
+            option["mode"] = mode->second;
         options[key] = std::move(option);
     }
     out << nlohmann::json{{"version", SoftFever_VERSION}, {"options", std::move(options)}}.dump() << std::endl;
