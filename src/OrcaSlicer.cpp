@@ -526,9 +526,15 @@ static void cli_record_warning(sliced_info_t &sliced_info, const std::string &cl
 // enum accepts when loading, which can include legacy keys the GUI no longer offers;
 // "legacy_values" lists other spellings the loader translates into one of them.
 // label, category, tooltip, units, value_labels, default (serialized) and mode describe the option
-// as the GUI presents it.
+// as the GUI presents it. scope says where a model may set the option for itself: "object" (an
+// object's own config, PrintObjectConfig), "region" (an object's, a volume's or a height range's,
+// PrintRegionConfig) or "global" (only the print, printer or filament presets).
 static void export_options_json(std::ostream &out)
 {
+    const std::vector<std::string> object_keys = PrintObjectConfig().keys();
+    const std::vector<std::string> region_keys = PrintRegionConfig().keys();
+    const std::set<std::string>    object_scope(object_keys.begin(), object_keys.end());
+    const std::set<std::string>    region_scope(region_keys.begin(), region_keys.end());
     static const std::map<int, std::string> type_names = {
         {coFloat, "float"}, {coInt, "int"}, {coString, "string"}, {coPercent, "percent"},
         {coFloatOrPercent, "float_or_percent"}, {coPoint, "point"}, {coPoint3, "point3"},
@@ -546,7 +552,8 @@ static void export_options_json(std::ostream &out)
         const auto name = type_names.find(int(def.type) & ~int(coVectorType));
         if (name == type_names.end())
             continue;
-        nlohmann::json option = {{"type", name->second}, {"vector", !def.is_scalar()}, {"nullable", def.nullable}};
+        nlohmann::json option = {{"type", name->second}, {"vector", !def.is_scalar()}, {"nullable", def.nullable},
+                                 {"scope", object_scope.count(key) ? "object" : region_scope.count(key) ? "region" : "global"}};
         if (def.enum_keys_map != nullptr) {
             nlohmann::json values = nlohmann::json::array();
             for (const auto &entry : *def.enum_keys_map)
